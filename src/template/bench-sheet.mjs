@@ -26,16 +26,27 @@ function table(columns, rows) {
 }
 
 const fmt = value => value?.toFixed(3) ?? "—";
-const label = { pass: "合格", fail: "超差", outside: "板面范围外", missing: "待测" };
+const label = { pass: "合格", fail: "超差", outside: "板面范围外", missing: "待测", pending: "待核" };
+const datumName = { nut: "琴枕基准", tail: "板尾基准" };
 
 export function benchSheet(project, plan, report, job) {
   const facts = [
     ["有效弦长（mm）", project.scale], ["弦数", project.strings.length], ["品数", project.fretCount],
     ["位置允差（mm）", project.toleranceMm], ["估计音分允差", project.toleranceCents], ["经手人", job?.owner ?? "—"],
+    ["待核读数", project.pendingReadings.length],
   ];
   const settings = facts.map(([key, value]) => "<dt>" + escape(key) + "</dt><dd>" + escape(value) + "</dd>").join("");
-  const checked = report.rows.flatMap(row => row.cells.map((cell, index) => [row.fret, index + 1,
-    fmt(cell.idealX), fmt(cell.measuredX), fmt(cell.deltaMm), fmt(cell.cents), label[cell.status]]));
+  const sources = new Map(project.measurements.map(row => [row.stringId + ":" + row.fret, row]));
+  const checked = report.rows.flatMap(row => row.cells.map((cell, index) => {
+    const source = sources.get(cell.stringId + ":" + row.fret);
+    return [row.fret, index + 1,
+      fmt(cell.idealX), fmt(cell.measuredX), fmt(source?.raw ?? null),
+      source ? datumName[source.datum] : "—",
+      fmt(cell.deltaMm), fmt(cell.cents), label[cell.status]];
+  }));
+  const held = project.pendingReadings.map(row => [
+    row.fret, row.stringId, fmt(row.raw), datumName[row.datum], label.pending,
+  ]);
   const spacing = fretSpacing(plan).map(row => [row.title, fmt(row.x), fmt(row.gap), fmt(row.width), fmt(row.edge)]);
   const issues = plan.conflicts.length ? "<ul>" + plan.conflicts.map(note => "<li>" + escape(note) + "</li>").join("") + "</ul>" :
     "<p>当前平面装配几何没有越界。</p>";
@@ -45,5 +56,9 @@ export function benchSheet(project, plan, report, job) {
     (job?.message ? "<p>" + escape(job.message) + "</p>" : "") +
     "</header><h2>装配</h2>" + issues + "<h2>各品间距与板边</h2>" +
     table(["位置", "从枕侧 mm", "与前站间距 mm", "板宽 mm", "最小弦侧余量 mm"], spacing) +
-    "<h2>实测</h2>" + table(["品位", "弦", "目标 mm", "实测 mm", "偏差 mm", "估计音分", "结果"], checked) + "</main></html>";
+    "<h2>实测（统一琴枕坐标）</h2>" +
+    table(["品位", "弦", "目标 mm", "琴枕坐标 mm", "录入原值 mm", "量测基准", "偏差 mm", "估计音分", "结果"], checked) +
+    (held.length ? "<h2>待核读数（缺板尾基准，未参与判定）</h2>" +
+      table(["品位", "弦", "录入原值 mm", "量测基准", "状态"], held) : "") +
+    "</main></html>";
 }

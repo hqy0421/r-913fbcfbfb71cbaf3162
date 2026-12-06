@@ -48,7 +48,9 @@ export function benchDesk(dialog, current, apply, storage = localStorage) {
     const checked = makeReport(model, plan);
     const counts = node("div", null, { class: "bench-stats" });
     counts.append(stat("装配图", plan.conflicts.length ? "有越界" : "可放样"),
-      stat("已录实测", model.measurements.length), stat("超差或越界", checked.totals.fail + checked.totals.outside));
+      stat("已录实测", model.measurements.length),
+      stat("待核读数", model.pendingReadings.length),
+      stat("超差或越界", checked.totals.fail + checked.totals.outside));
     const commands = node("div", null, { class: "bench-controls" });
     commands.append(button("打开这件工件", () => {
       if (!window.confirm("用这个工单内的工件替换现有工作台吗？")) return;

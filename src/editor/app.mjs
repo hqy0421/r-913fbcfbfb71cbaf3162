@@ -1,7 +1,8 @@
-import { readProject, measurementKey, withMeasurement } from '../design/project.mjs';
+import { readProject, measurementKey, withMeasurement, withPendingReading, removePendingReading } from '../design/project.mjs';
 import { sampleLabels, sampleProject } from '../design/samples.mjs';
 import { makePlan } from '../geometry/plan.mjs';
 import { makeReport } from '../inspection/report.mjs';
+import { datums, datumLabels, toNutCoordinate } from '../inspection/datums.mjs';
 import { previewSvg, templateSvg } from '../template/svg.mjs';
 import { fromProjectText, loadDraft, maxFileBytes, projectText, saveDraft } from '../records/project-file.mjs';
 import { benchDesk } from './bench-desk.mjs';
@@ -25,6 +26,10 @@ const matrix = byId('matrix');
 const fretSelect = byId('fret');
 const stringSelect = byId('string');
 const readingX = byId('reading-x');
+const readingDatum = byId('reading-datum');
+const readingTail = byId('reading-tail');
+const tailField = byId('tail-field');
+const readingHelp = byId('reading-help');
 const standardFields = [
   ['scale', '有效弦长', 250, 1200],
   ['fretCount', '品数', 1, 36, '1'],
@@ -38,7 +43,7 @@ const standardFields = [
 ];
 
 const statusText = {
-  pass: '合格', fail: '超差', missing: '待测', outside: '板面范围外',
+  pass: '合格', fail: '超差', missing: '待测', outside: '板面范围外', pending: '待核',
 };
 
 let project;
@@ -125,7 +130,12 @@ function renderDrawing() {
 
 function renderMatrix() {
   const { pass, fail, outside, missing } = report.totals;
-  byId('counts').textContent = `${pass} 合格 · ${fail + outside} 需核对 · ${missing} 待测`;
+  const pendingCount = project.pendingReadings.length;
+  byId('counts').textContent = `${pass} 合格 · ${fail + outside} 需核对 · ${missing} 待测`
+    + (pendingCount ? ` · ${pendingCount} 待核` : '');
+  const pending = new Map(project.pendingReadings.map((row) => [
+    measurementKey(row.stringId, row.fret), row,
+  ]));
   const head = element('thead');
   const header = element('tr');
   for (const title of ['品位', ...plan.strings.map((string) => `弦 ${string.number}`)]) {
@@ -141,12 +151,17 @@ function renderMatrix() {
     th.scope = 'row';
     tr.append(th);
     for (const [index, cell] of row.cells.entries()) {
-      const button = element('button', cell.deltaMm === null ? '·' : signed(cell.deltaMm));
+      const key = measurementKey(cell.stringId, row.fret);
+      const queued = pending.get(key);
+      const button = element('button', queued
+        ? '待核'
+        : cell.deltaMm === null ? '·' : signed(cell.deltaMm));
       button.type = 'button';
       button.dataset.fret = row.fret;
       button.dataset.string = cell.stringId;
-      button.className = cell.status;
-      button.setAttribute('aria-label', `${row.fret} 品 ${index + 1} 弦，${statusText[cell.status]}${cell.deltaMm === null ? '' : `，${signed(cell.deltaMm)} 毫米`}`);
+      button.className = queued ? 'pending' : cell.status;
+      const stateText = queued ? `待核（板尾原值 ${mm(queued.raw)} mm，缺板尾坐标）` : statusText[cell.status];
+      button.setAttribute('aria-label', `${row.fret} 品 ${index + 1} 弦，${stateText}${cell.deltaMm === null || queued ? '' : `，${signed(cell.deltaMm)} 毫米`}`);
       const td = element('td');
       td.append(button);
       tr.append(td);
@@ -163,22 +178,38 @@ function fillSelect(select, values) {
 function renderSelection() {
   const string = plan.strings.find((item) => item.id === selected.stringId);
   const cell = report.rows[selected.fret - 1].cells[string.number - 1];
+  const key = measurementKey(selected.stringId, selected.fret);
+  const confirmed = project.measurements.find((row) => measurementKey(row.stringId, row.fret) === key);
+  const queued = project.pendingReadings.find((row) => measurementKey(row.stringId, row.fret) === key);
   fretSelect.value = selected.fret;
   stringSelect.value = selected.stringId;
   readingX.value = cell.measuredX ?? '';
-  byId('remove').disabled = cell.measuredX === null;
+  byId('remove').disabled = cell.measuredX === null && !queued;
   const values = [
     ['目标 X', `${mm(cell.idealX)} mm`],
     ['位置偏差', cell.deltaMm === null ? '—' : `${signed(cell.deltaMm)} mm`],
     ['估计音分', cell.cents === null ? '—' : `${signed(cell.cents, 1)} cent`],
-    ['结果', statusText[cell.status]],
+    ['结果', queued ? statusText.pending : statusText[cell.status]],
   ];
+  if (confirmed) {
+    values.push(
+      ['量测基准', datumLabels[confirmed.datum]],
+      ['录入原值', `${mm(confirmed.raw)} mm`],
+      ['统一琴枕坐标 X', `${mm(confirmed.x)} mm`],
+    );
+    if (confirmed.datum === datums.tail) values.push(['板尾琴枕坐标', `${mm(confirmed.tailX)} mm`]);
+  } else if (queued) {
+    values.push(
+      ['量测基准', datumLabels[queued.datum]],
+      ['录入原值（板尾倒量）', `${mm(queued.raw)} mm`],
+      ['待核原因', '缺少板尾琴枕坐标，未参与判定'],
+    );
+  }
   byId('detail').replaceChildren(...values.map(([label, value]) => {
     const item = element('div');
     item.append(element('dt', label), element('dd', value));
     return item;
   }));
-  const key = measurementKey(selected.stringId, selected.fret);
   for (const node of matrix.querySelectorAll('button[data-fret]')) {
     const active = measurementKey(node.dataset.string, node.dataset.fret) === key;
     node.setAttribute('aria-pressed', String(active));
@@ -186,6 +217,14 @@ function renderSelection() {
   for (const node of drawing.querySelectorAll('.crossing')) {
     node.classList.toggle('active', measurementKey(node.dataset.string, node.dataset.fret) === key);
   }
+}
+
+function syncDatumFields() {
+  const isTail = readingDatum.value === datums.tail;
+  tailField.hidden = !isTail;
+  readingHelp.textContent = isTail
+    ? '板尾基准：填从板尾向琴枕量得的原值，并给出板尾琴枕坐标（当前板长为 ' + mm(plan.endX) + ' mm）。系统换算成琴枕坐标后判定，并保留原值。'
+    : '琴枕基准：沿指板轴从琴枕接触线量到该弦的品冠交点。';
 }
 
 function update(next, refreshSetup = false) {
@@ -205,6 +244,7 @@ function update(next, refreshSetup = false) {
   renderDrawing();
   renderMatrix();
   renderSelection();
+  syncDatumFields();
 }
 
 function commit(next, message, refreshSetup = false) {
@@ -234,8 +274,8 @@ setup.addEventListener('submit', (event) => {
   const values = new FormData(setup);
   const next = { ...project, name: values.get('name') };
   for (const [key] of standardFields) next[key] = Number(values.get(key));
-  if (project.measurements.some((row) => row.fret > next.fretCount)) {
-    notify('仍有读数位于要移除的品位。请先保存工件副本，再清除这些读数。', 'warning', true);
+  if ([...project.measurements, ...project.pendingReadings].some((row) => row.fret > next.fretCount)) {
+    notify('仍有确定或待核读数位于要移除的品位。请先保存工件副本，再清除这些读数。', 'warning', true);
     return;
   }
   next.strings = project.strings.map((string) => ({
@@ -267,12 +307,42 @@ for (const select of [fretSelect, stringSelect]) {
   });
 }
 
+readingDatum.addEventListener('change', syncDatumFields);
+
 byId('reading').addEventListener('submit', (event) => {
   event.preventDefault();
-  commit(withMeasurement(project, selected, readingX.valueAsNumber), '已记录实测位置。');
+  const raw = readingX.valueAsNumber;
+  if (!Number.isFinite(raw)) {
+    notify('请先录入有效的毫米读数。', 'warning', true);
+    return;
+  }
+  try {
+    if (readingDatum.value === datums.tail) {
+      // 板尾基准：有板尾坐标则换算为确定读数；缺坐标则留作待核，绝不覆盖确定结果。
+      const tailX = readingTail.value === '' ? null : readingTail.valueAsNumber;
+      if (tailX === null) {
+        const occupied = project.measurements.some(
+          (row) => row.stringId === selected.stringId && row.fret === selected.fret,
+        );
+        commit(withPendingReading(project, selected, raw),
+          occupied ? '已留作待核；该弦位的确定读数保持不变。' : '已留作待核，补齐板尾坐标后再判定。');
+        return;
+      }
+      const x = toNutCoordinate(raw, datums.tail, tailX);
+      commit(withMeasurement(project, selected,
+        { datum: datums.tail, raw, tailX, x }), '已换算为琴枕坐标并记录实测位置。');
+      return;
+    }
+    commit(withMeasurement(project, selected, raw), '已记录实测位置。');
+  } catch (error) {
+    notify(error.message, 'warning', true);
+  }
 });
 byId('remove').addEventListener('click', () => {
-  commit(withMeasurement(project, selected, null), '已移除该弦位读数。');
+  const key = measurementKey(selected.stringId, selected.fret);
+  const hasQueued = project.pendingReadings.some((row) => measurementKey(row.stringId, row.fret) === key);
+  if (hasQueued) commit(removePendingReading(project, selected), '已移除该弦位的待核读数。');
+  else commit(withMeasurement(project, selected, null), '已移除该弦位读数。');
 });
 
 choice.add(new Option('载入样件…', ''));

@@ -77,13 +77,18 @@
             <div class="reading-grid">
               <label>品位 <select id="fret"></select></label>
               <label>弦号 <select id="string"></select></label>
-              <label>实测 X · mm <input id="reading-x" type="number" min="0" max="1300" step="any" required inputmode="decimal"></label>
+              <label>量测基准 <select id="reading-datum">
+                <option value="nut">琴枕基准（新尺）</option>
+                <option value="tail">板尾基准（旧表倒量）</option>
+              </select></label>
+              <label>录入读数 · mm <input id="reading-x" type="number" min="0" max="1300" step="any" required inputmode="decimal"></label>
+              <label id="tail-field" hidden>板尾琴枕坐标 · mm <input id="reading-tail" type="number" min="0" max="1300" step="any" inputmode="decimal"></label>
               <div class="reading-actions">
                 <button class="primary" type="submit">记下读数</button>
                 <button id="remove" type="button">清除</button>
               </div>
             </div>
-            <p class="helper">沿指板轴从琴枕接触线量到该弦的品冠交点。</p>
+            <p class="helper" id="reading-help">琴枕基准：沿指板轴从琴枕接触线量到该弦的品冠交点。选板尾基准时填板尾琴枕坐标，系统换算成琴枕坐标后再判定，并保留录入原值。</p>
           </form>
           <dl id="detail" class="detail" aria-live="polite"></dl>
           <div class="matrix-wrap">
