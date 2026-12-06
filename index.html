@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stringbed 指板校样</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/workshop.css">
+  <script type="module" src="/src/editor/app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-content">
+      <div class="wordmark"><span class="mark" aria-hidden="true"></span>Stringbed <span>制琴工作台</span></div>
+      <div class="actions">
+        <label class="sample-label">样件 <select id="sample" aria-label="选择合成样件"></select></label>
+        <button id="open" type="button">打开工件</button>
+        <button id="archive" type="button">保存工件</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="heading">
+      <div>
+        <h1 id="project-title">指板校样</h1>
+        <p id="spec"></p>
+      </div>
+      <button class="primary" id="export" type="button">下载 1∶1 SVG</button>
+    </section>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <nav class="bench-nav" aria-label="工坊工具">
+      <button data-bench="crossings">看弦路横截面</button>
+      <button data-bench="stock">试算板坯</button>
+      <button data-bench="profile">看装配余量</button>
+      <button data-bench="inspection">汇总实测</button>
+      <button data-bench="import">导入实测</button>
+      <button data-bench="round">实测核查单</button>
+      <button data-bench="caliper">校验量具</button>
+      <button data-bench="compare">对照工件</button>
+      <button data-bench="jobs">指板工单本</button>
+      <button data-bench="tags">打印零件标签</button>
+      <button data-bench="wire">品丝备料</button>
+    </nav>
+    <section class="panel drawing-panel" aria-labelledby="drawing-title">
+      <div class="panel-head">
+        <h2 id="drawing-title">指板放样</h2>
+        <span class="unit">俯视图 · mm</span>
+      </div>
+      <div class="drawing-wrap">
+        <div id="drawing"></div>
+        <div class="drawing-captions"><span>琴枕接触线</span><span>板尾</span></div>
+      </div>
+      <div id="clearances" class="clearances"></div>
+      <ul id="conflicts" class="conflicts" hidden></ul>
+    </section>
+    <div class="workbench">
+      <section class="panel" aria-labelledby="setup-title">
+        <div class="panel-head"><h2 id="setup-title">装配尺寸</h2><span class="unit">mm</span></div>
+        <form id="setup" class="panel-body">
+          <label class="name-field">工件名称 <input name="name" required maxlength="70"></label>
+          <div id="dimensions" class="dimensions"></div>
+          <table class="string-settings">
+            <thead><tr><th scope="col">弦号</th><th scope="col">线径 · mm</th><th scope="col">弦鞍补偿 · mm</th></tr></thead>
+            <tbody id="string-settings"></tbody>
+          </table>
+          <button class="primary" type="submit">应用尺寸</button>
+        </form>
+      </section>
+      <section class="panel inspection" aria-labelledby="inspection-title">
+        <div class="panel-head">
+          <h2 id="inspection-title">实测核对</h2>
+          <span id="counts" class="unit"></span>
+        </div>
+        <div class="panel-body">
+          <form id="reading">
+            <div class="reading-grid">
+              <label>品位 <select id="fret"></select></label>
+              <label>弦号 <select id="string"></select></label>
+              <label>实测 X · mm <input id="reading-x" type="number" min="0" max="1300" step="any" required inputmode="decimal"></label>
+              <div class="reading-actions">
+                <button class="primary" type="submit">记下读数</button>
+                <button id="remove" type="button">清除</button>
+              </div>
+            </div>
+            <p class="helper">沿指板轴从琴枕接触线量到该弦的品冠交点。</p>
+          </form>
+          <dl id="detail" class="detail" aria-live="polite"></dl>
+          <div class="matrix-wrap">
+            <table class="matrix" id="matrix" aria-label="按弦查看品位位置偏差"></table>
+          </div>
+          <p class="helper matrix-help">表格数值为纵向位置偏差（mm）。选中弦位可查看估计音分。</p>
+        </div>
+      </section>
+    </div>
+  </main>
+  <dialog id="bench-workshop" class="bench-dialog"></dialog>
+</body>
+</html>
